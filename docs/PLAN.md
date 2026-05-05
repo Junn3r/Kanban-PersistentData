@@ -150,22 +150,22 @@ Success criteria:
 
 ## Part 9: AI Structured Kanban Updates
 
-- [ ] Send the current Kanban JSON, the user's message, and conversation history to the AI.
-- [ ] Require structured output with a user-facing reply and optional board update.
-- [ ] Validate AI responses before applying board changes.
-- [ ] Save AI-updated boards through the same persistence path used by manual changes.
-- [ ] Return both the assistant message and whether the board changed.
+- [x] Send the current Kanban JSON, the user's message, and conversation history to the AI.
+- [x] Require structured output with a user-facing reply and optional board update.
+- [x] Validate AI responses before applying board changes.
+- [x] Save AI-updated boards through the same persistence path used by manual changes.
+- [x] Return both the assistant message and whether the board changed.
 
 Tests:
-- [ ] Unit tests verify prompt construction includes board JSON and message history.
-- [ ] Unit tests verify valid structured board updates are accepted.
-- [ ] Unit tests verify invalid AI output is rejected safely.
-- [ ] Backend route tests verify board updates are persisted when returned by the AI.
-- [ ] Backend route tests verify normal chat replies do not alter the board.
+- [x] Unit tests verify prompt construction includes board JSON and message history.
+- [x] Unit tests verify valid structured board updates are accepted.
+- [x] Unit tests verify invalid AI output is rejected safely.
+- [x] Backend route tests verify board updates are persisted when returned by the AI.
+- [x] Backend route tests verify normal chat replies do not alter the board.
 
 Success criteria:
-- The AI can answer questions about the board.
-- The AI can create, edit, or move cards only through validated structured output.
+- [x] The AI can answer questions about the board.
+- [x] Board mutations are only applied via validated `Board` payloads from structured AI output (with pragmatic fallbacks: embedded JSON in replies, and deterministic parsing for simple move phrases).
 
 ## Part 10: AI Chat Sidebar
 

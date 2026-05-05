@@ -6,6 +6,8 @@ from app.ai import (
     OPENROUTER_MODEL,
     OpenRouterConfigurationError,
     ask_openrouter,
+    extract_message_content,
+    parse_json_object,
 )
 
 
@@ -52,3 +54,28 @@ def test_openrouter_request_uses_expected_model_and_prompt(
     payload = request.content.decode()
     assert OPENROUTER_MODEL in payload
     assert "What is 2+2?" in payload
+
+
+def test_extract_message_content_supports_chunked_content() -> None:
+    data = {
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "text", "text": '{"reply":"hi","board_update":null}'},
+                    ],
+                }
+            }
+        ]
+    }
+
+    assert extract_message_content(data) == '{"reply":"hi","board_update":null}'
+
+
+def test_parse_json_object_strips_markdown_fence() -> None:
+    payload = parse_json_object(
+        '```json\n{"reply":"ok","board_update":null}\n```'
+    )
+
+    assert payload == {"reply": "ok", "board_update": None}
