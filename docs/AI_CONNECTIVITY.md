@@ -2,6 +2,8 @@
 
 This project uses OpenRouter with `OPENROUTER_API_KEY` from the root `.env`.
 
+Optionally set `OPENROUTER_MODEL` (defaults to `openrouter/free`).
+
 ## Manual check (recommended)
 
 - Ensure the container/app is running.
@@ -15,7 +17,7 @@ curl http://localhost:8000/api/ai/connectivity
 Expected response (shape):
 
 ```json
-{"model":"openai/gpt-oss-120b","answer":"4"}
+{"model":"<OPENROUTER_MODEL>","answer":"4"}
 ```
 
 If the key is missing, you should see:

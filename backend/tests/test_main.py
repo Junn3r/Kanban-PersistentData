@@ -107,11 +107,12 @@ def test_ai_connectivity_returns_mocked_answer(
 ) -> None:
     monkeypatch.setattr("app.main.run_connectivity_check", lambda: "4")
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("OPENROUTER_MODEL", "openai/test-model:free")
 
     response = client.get("/api/ai/connectivity")
 
     assert response.status_code == 200
     assert response.json() == {
-        "model": "openai/gpt-oss-120b",
+        "model": "openai/test-model:free",
         "answer": "4",
     }

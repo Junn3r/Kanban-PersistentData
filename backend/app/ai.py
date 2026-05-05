@@ -4,7 +4,7 @@ from typing import Any
 import httpx
 
 OPENROUTER_CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
-OPENROUTER_MODEL = "openai/gpt-oss-120b"
+OPENROUTER_MODEL = os.environ.get("OPENROUTER_MODEL", "openrouter/free").strip() or "openrouter/free"
 
 
 class OpenRouterConfigurationError(Exception):
@@ -39,10 +39,16 @@ def ask_openrouter(
         "temperature": 0,
         "max_tokens": 32,
     }
-    headers = {
+    headers: dict[str, str] = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
     }
+    site_url = os.environ.get("OPENROUTER_SITE_URL", "").strip()
+    if site_url:
+        headers["HTTP-Referer"] = site_url
+    app_name = os.environ.get("OPENROUTER_APP_NAME", "").strip()
+    if app_name:
+        headers["X-Title"] = app_name
 
     owns_client = client is None
     if client is None:
@@ -54,8 +60,17 @@ def ask_openrouter(
             headers=headers,
             json=payload,
         )
-        response.raise_for_status()
         data = response.json()
+        response.raise_for_status()
+    except httpx.HTTPStatusError as error:
+        status = error.response.status_code
+        body_preview = error.response.text.strip()
+        if len(body_preview) > 800:
+            body_preview = f"{body_preview[:800]}…"
+        detail = f"OpenRouter returned HTTP {status}."
+        if body_preview:
+            detail = f"{detail} {body_preview}"
+        raise OpenRouterRequestError(detail) from error
     except httpx.HTTPError as error:
         raise OpenRouterRequestError("OpenRouter request failed.") from error
     finally:

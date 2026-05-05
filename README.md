@@ -32,6 +32,7 @@ Create `.env` in the repo root if you want AI connectivity:
 
 ```env
 OPENROUTER_API_KEY=your_key_here
+OPENROUTER_MODEL=openai/gpt-oss-20b:free
 ```
 
 ### Data persistence
@@ -49,5 +50,5 @@ If `OPENROUTER_API_KEY` is configured, you can test:
 Expected response shape:
 
 ```json
-{"model":"openai/gpt-oss-120b","answer":"4"}
+{"model":"<OPENROUTER_MODEL>","answer":"4"}
 ```

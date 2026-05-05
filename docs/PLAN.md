@@ -1,4 +1,4 @@
-# Project Management MVP Plan
+git# Project Management MVP Plan
 
 This plan breaks the MVP into approval checkpoints. Complete one part at a time, verify its tests and success criteria, then ask the user for approval before moving to the next part.
 
@@ -134,7 +134,7 @@ Success criteria:
 ## Part 8: AI Connectivity
 
 - [x] Add OpenRouter client configuration using `OPENROUTER_API_KEY` from root `.env`.
-- [x] Use model `openai/gpt-oss-120b`.
+- [x] Configure the model via `OPENROUTER_MODEL` (defaults to `openrouter/free`; validated with `openai/gpt-oss-20b:free`).
 - [x] Add a backend route or internal service for a minimal AI connectivity check.
 - [x] Test a simple `2+2` prompt.
 - [x] Avoid logging secrets.
@@ -145,8 +145,8 @@ Tests:
 - [x] Mocked backend test verifies the AI client sends the expected model and prompt.
 
 Success criteria:
-- The backend can make a successful OpenRouter request when a valid key is present.
-- Missing or invalid keys fail with a clear backend error.
+- [x] The backend can make a successful OpenRouter request when a valid key is present.
+- [x] Missing or invalid keys fail with a clear backend error.
 
 ## Part 9: AI Structured Kanban Updates
 

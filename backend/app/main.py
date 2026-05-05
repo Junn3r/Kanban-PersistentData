@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from app.ai import (
+    OPENROUTER_MODEL,
     OpenRouterConfigurationError,
     OpenRouterRequestError,
     run_connectivity_check,
@@ -78,7 +79,7 @@ def check_ai_connectivity() -> dict[str, str]:
         raise HTTPException(status_code=502, detail=str(error)) from error
 
     return {
-        "model": "openai/gpt-oss-120b",
+        "model": OPENROUTER_MODEL,
         "answer": answer,
     }
 

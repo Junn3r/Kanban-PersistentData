@@ -3,6 +3,7 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
+from app.ai import OPENROUTER_MODEL
 from app.main import app
 
 
@@ -23,5 +24,5 @@ def test_ai_connectivity_live_2_plus_2() -> None:
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["model"] == "openai/gpt-oss-120b"
+    assert payload["model"] == OPENROUTER_MODEL
     assert payload["answer"].strip() == "4"
