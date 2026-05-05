@@ -1,0 +1,13 @@
+services:
+  app:
+    build:
+      context: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PM_DATABASE_PATH: /app/data/pm.sqlite3
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/data:/app/data

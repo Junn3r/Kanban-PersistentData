@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Project Management MVP</title>
+    <style>
+      :root {
+        --accent-yellow: #ecad0a;
+        --primary-blue: #209dd7;
+        --secondary-purple: #753991;
+        --navy-dark: #032147;
+        --gray-text: #888888;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #f7f8fb;
+        color: var(--navy-dark);
+        font-family: Arial, sans-serif;
+      }
+
+      main {
+        width: min(560px, calc(100% - 32px));
+        border: 1px solid rgba(3, 33, 71, 0.08);
+        border-radius: 8px;
+        background: #ffffff;
+        padding: 32px;
+        box-shadow: 0 18px 40px rgba(3, 33, 71, 0.12);
+      }
+
+      h1 {
+        margin: 0 0 12px;
+        font-size: 32px;
+      }
+
+      p {
+        margin: 0;
+        color: var(--gray-text);
+        line-height: 1.5;
+      }
+
+      output {
+        display: block;
+        margin-top: 24px;
+        border-left: 4px solid var(--accent-yellow);
+        padding: 12px 16px;
+        color: var(--primary-blue);
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Project Management MVP</h1>
+      <p>FastAPI is serving this temporary scaffold page.</p>
+      <output id="api-message">Loading API response...</output>
+    </main>
+    <script>
+      async function loadMessage() {
+        const output = document.querySelector("#api-message");
+        try {
+          const response = await fetch("/api/message");
+          const data = await response.json();
+          output.textContent = data.message;
+        } catch {
+          output.textContent = "Unable to reach the API.";
+        }
+      }
+
+      loadMessage();
+    </script>
+  </body>
+</html>

@@ -1,23 +1,66 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  closestCenter,
   useSensor,
   useSensors,
   closestCorners,
+  pointerWithin,
+  rectIntersection,
+  type CollisionDetection,
   type DragEndEvent,
+  type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
-import { createId, initialData, moveCard, type BoardData } from "@/lib/kanban";
+import { readBoard, updateBoard } from "@/lib/api";
+import { createId, moveCard, type BoardData } from "@/lib/kanban";
 
-export const KanbanBoard = () => {
-  const [board, setBoard] = useState<BoardData>(() => initialData);
+type KanbanBoardProps = {
+  username?: string;
+  onLogout?: () => void;
+};
+
+export const KanbanBoard = ({ username = "user", onLogout }: KanbanBoardProps) => {
+  const [board, setBoard] = useState<BoardData | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [lastOverId, setLastOverId] = useState<string | null>(null);
+  const [debugEnabled, setDebugEnabled] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    setDebugEnabled(params.get("dndDebug") === "1");
+  }, []);
+
+  const collisionDetection: CollisionDetection = (args) => {
+    const preferColumns = (collisions: ReturnType<typeof closestCenter>) => {
+      const columnCollision = collisions.find((collision) =>
+        String(collision.id).startsWith("col-")
+      );
+      return columnCollision ? [columnCollision] : collisions;
+    };
+
+    const pointer = pointerWithin(args);
+    if (pointer.length > 0) {
+      return preferColumns(pointer);
+    }
+
+    const intersections = rectIntersection(args);
+    if (intersections.length > 0) {
+      return preferColumns(intersections);
+    }
+
+    return preferColumns(closestCorners(args));
+  };
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -25,28 +68,65 @@ export const KanbanBoard = () => {
     })
   );
 
-  const cardsById = useMemo(() => board.cards, [board.cards]);
+  useEffect(() => {
+    const loadBoard = async () => {
+      try {
+        setError("");
+        setBoard(await readBoard(username));
+      } catch {
+        setError("Unable to load the board.");
+      }
+    };
+
+    void loadBoard();
+  }, [username]);
+
+  const cardsById = useMemo(() => board?.cards ?? {}, [board?.cards]);
+
+  const persistBoard = (nextBoard: BoardData) => {
+    void updateBoard(username, nextBoard).catch(() => {
+      setError("Unable to save the board.");
+    });
+  };
+
+  const applyBoardUpdate = (update: (board: BoardData) => BoardData) => {
+    setBoard((prev) => {
+      if (!prev) {
+        return prev;
+      }
+
+      const nextBoard = update(prev);
+      persistBoard(nextBoard);
+      return nextBoard;
+    });
+  };
 
   const handleDragStart = (event: DragStartEvent) => {
     setActiveCardId(event.active.id as string);
+    setLastOverId(null);
+  };
+
+  const handleDragOver = (event: DragOverEvent) => {
+    setLastOverId(event.over?.id ? String(event.over.id) : null);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveCardId(null);
+    setLastOverId(over?.id ? String(over.id) : null);
 
     if (!over || active.id === over.id) {
       return;
     }
 
-    setBoard((prev) => ({
+    applyBoardUpdate((prev) => ({
       ...prev,
       columns: moveCard(prev.columns, active.id as string, over.id as string),
     }));
   };
 
   const handleRenameColumn = (columnId: string, title: string) => {
-    setBoard((prev) => ({
+    applyBoardUpdate((prev) => ({
       ...prev,
       columns: prev.columns.map((column) =>
         column.id === columnId ? { ...column, title } : column
@@ -56,7 +136,7 @@ export const KanbanBoard = () => {
 
   const handleAddCard = (columnId: string, title: string, details: string) => {
     const id = createId("card");
-    setBoard((prev) => ({
+    applyBoardUpdate((prev) => ({
       ...prev,
       cards: {
         ...prev.cards,
@@ -71,7 +151,7 @@ export const KanbanBoard = () => {
   };
 
   const handleDeleteCard = (columnId: string, cardId: string) => {
-    setBoard((prev) => {
+    applyBoardUpdate((prev) => {
       return {
         ...prev,
         cards: Object.fromEntries(
@@ -90,6 +170,31 @@ export const KanbanBoard = () => {
   };
 
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
+
+  if (error && !board) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[var(--surface)] px-6 py-12">
+        <section className="w-full max-w-[420px] rounded-[8px] border border-[var(--stroke)] bg-white p-8 shadow-[var(--shadow)]">
+          <h1 className="font-display text-3xl font-semibold text-[var(--navy-dark)]">
+            Board unavailable
+          </h1>
+          <p className="mt-3 text-sm leading-6 text-[var(--gray-text)]">
+            {error}
+          </p>
+        </section>
+      </main>
+    );
+  }
+
+  if (!board) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[var(--surface)] px-6 py-12">
+        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">
+          Loading board
+        </p>
+      </main>
+    );
+  }
 
   return (
     <div className="relative overflow-hidden">
@@ -118,9 +223,23 @@ export const KanbanBoard = () => {
               <p className="mt-2 text-lg font-semibold text-[var(--primary-blue)]">
                 One board. Five columns. Zero clutter.
               </p>
+              {onLogout ? (
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="mt-4 rounded-full bg-[var(--secondary-purple)] px-4 py-2 text-xs font-semibold uppercase tracking-wide text-white transition hover:brightness-110"
+                >
+                  Log out
+                </button>
+              ) : null}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-4">
+            {error ? (
+              <p className="w-full text-sm font-medium text-[var(--secondary-purple)]">
+                {error}
+              </p>
+            ) : null}
             {board.columns.map((column) => (
               <div
                 key={column.id}
@@ -135,10 +254,17 @@ export const KanbanBoard = () => {
 
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCorners}
+          collisionDetection={collisionDetection}
           onDragStart={handleDragStart}
+          onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
         >
+          {debugEnabled ? (
+            <div className="fixed bottom-4 left-4 z-50 rounded-xl border border-[var(--stroke)] bg-white/90 px-4 py-3 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--navy-dark)] shadow-[var(--shadow)] backdrop-blur">
+              <div>active: {activeCardId ?? "—"}</div>
+              <div>over: {lastOverId ?? "—"}</div>
+            </div>
+          ) : null}
           <section className="grid gap-6 lg:grid-cols-5">
             {board.columns.map((column) => (
               <KanbanColumn
