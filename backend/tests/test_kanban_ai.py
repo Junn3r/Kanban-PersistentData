@@ -7,16 +7,21 @@ from app.ai import OpenRouterRequestError
 from app.kanban_ai import (
     AiChatRequest,
     AiStructuredResponse,
+    apply_la_carta_container_shortcuts,
     apply_move_by_title_instruction,
+    apply_only_card_column_move,
     board_integrity_errors,
     build_kanban_ai_messages,
     extract_board_json_from_text,
+    move_card_by_title_to_column_hint,
     normalize_ai_parsed_response,
     run_kanban_ai_turn,
     structured_output_schema,
+    user_message_looks_spanish,
 )
 from app.kanban_seed import INITIAL_BOARD
 from app.main import app
+from app.schemas import Board
 
 
 @pytest.fixture()
@@ -78,6 +83,86 @@ def test_extract_board_json_from_embedded_reply() -> None:
     assert extracted["columns"]
 
 
+def test_apply_only_card_moves_from_discovery_to_backlog() -> None:
+    board = INITIAL_BOARD.model_copy(deep=True)
+    prompt = "mueve la unica carta que esta en discovery al container de backlog"
+
+    updated = apply_only_card_column_move(board, prompt)
+
+    assert updated is not None
+    discovery_ids = next(column.cardIds for column in updated.columns if column.id == "col-discovery")
+    backlog_ids = next(column.cardIds for column in updated.columns if column.id == "col-backlog")
+    assert "card-3" not in discovery_ids
+    assert "card-3" in backlog_ids
+
+
+def test_apply_only_card_accepts_carte_typo_and_que_existe() -> None:
+    board = INITIAL_BOARD.model_copy(deep=True)
+    prompt = "mueve la unica carte que existe en discovery al container de backlog"
+
+    updated = apply_only_card_column_move(board, prompt)
+
+    assert updated is not None
+    backlog_ids = next(column.cardIds for column in updated.columns if column.id == "col-backlog")
+    assert "card-3" in backlog_ids
+
+
+def test_user_message_looks_spanish_heuristic() -> None:
+    assert user_message_looks_spanish("mueve la carta X") is True
+    assert user_message_looks_spanish("Move card X to Done") is False
+
+
+def test_la_carta_del_container_al_container() -> None:
+    board = INITIAL_BOARD.model_copy(deep=True)
+    updated = apply_la_carta_container_shortcuts(
+        board,
+        "mueve la carta del container de Discovery al container de Backlog",
+    )
+    assert updated is not None
+    assert "card-3" in next(c.cardIds for c in updated.columns if c.id == "col-backlog")
+
+
+def test_la_carta_al_container_solo_con_una_carta_en_tablero() -> None:
+    dump = INITIAL_BOARD.model_dump()
+    only_id = dump["columns"][0]["cardIds"][0]
+    board = Board.model_validate(
+        {
+            "columns": [
+                {"id": "col-a", "title": "Origen", "cardIds": [only_id]},
+                {"id": "col-b", "title": "Destino", "cardIds": []},
+            ],
+            "cards": {only_id: dump["cards"][only_id]},
+        }
+    )
+
+    updated = apply_la_carta_container_shortcuts(
+        board,
+        "mueve la carta al container de Destino",
+    )
+    assert updated is not None
+    assert only_id in next(c.cardIds for c in updated.columns if c.id == "col-b")
+
+
+def test_move_card_title_to_column_without_desde_hasta() -> None:
+    board = INITIAL_BOARD.model_copy(deep=True)
+    updated = apply_move_by_title_instruction(
+        board,
+        "mueve Prototype analytics view al container de Backlog",
+    )
+    assert updated is not None
+    backlog = next(column for column in updated.columns if column.id == "col-backlog")
+    assert "card-3" in backlog.cardIds
+    assert "card-3" not in next(
+        column.cardIds for column in updated.columns if column.id == "col-discovery"
+    )
+
+
+def test_move_card_by_title_to_column_hint() -> None:
+    board = INITIAL_BOARD.model_copy(deep=True)
+    out = move_card_by_title_to_column_hint(board, "Prototype analytics view", "Backlog")
+    assert "card-3" in next(c.cardIds for c in out.columns if c.id == "col-backlog")
+
+
 def test_apply_move_by_title_moves_card() -> None:
     board = INITIAL_BOARD.model_copy(deep=True)
     review = next(column for column in board.columns if column.id == "col-review")
@@ -94,6 +179,71 @@ def test_apply_move_by_title_moves_card() -> None:
     review_ids = next(column.cardIds for column in updated.columns if column.id == "col-review")
     assert "card-7" in done_ids
     assert "card-7" not in review_ids
+
+
+def test_deterministic_move_does_not_call_openrouter(monkeypatch: pytest.MonkeyPatch) -> None:
+    called: dict[str, int] = {"n": 0}
+
+    def boom(*_args, **_kwargs) -> str:  # noqa: ANN001
+        called["n"] += 1
+        raise AssertionError("OpenRouter should not be called for a deterministic move")
+
+    monkeypatch.setattr("app.kanban_ai.complete_openrouter_json_schema", boom)
+    monkeypatch.setattr("app.kanban_ai.complete_openrouter_plain_json", boom)
+    monkeypatch.setattr("app.kanban_ai.complete_openrouter_plain_text_json", boom)
+
+    result = run_kanban_ai_turn(
+        board=INITIAL_BOARD,
+        user_message="mueve la unica carta que esta en discovery al container de backlog",
+        history=[],
+    )
+
+    assert called["n"] == 0
+    assert "card-3" in next(
+        column.cardIds
+        for column in result.board_update.columns
+        if column.id == "col-backlog"
+    )
+
+
+def test_run_kanban_non_json_model_output_still_applies_deterministic_move(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When the API returns plain text instead of JSON, parse fails but moves can still apply."""
+
+    def fake_schema(*args, **kwargs):  # noqa: ANN001
+        return "La tarjeta se ha movido al Backlog."
+
+    monkeypatch.setattr("app.kanban_ai.complete_openrouter_json_schema", fake_schema)
+
+    result = run_kanban_ai_turn(
+        board=INITIAL_BOARD,
+        user_message="mueve la unica carta que esta en discovery al container de backlog",
+        history=[],
+    )
+
+    assert result.reply == "Listo: actualicé el tablero."
+    backlog_ids = next(column.cardIds for column in result.board_update.columns if column.id == "col-backlog")
+    assert "card-3" in backlog_ids
+
+
+def test_run_kanban_only_card_move_localized_reply(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = json.dumps({"reply": "Card moved to Backlog", "board_update": None})
+
+    def fake_schema(*args, **kwargs):  # noqa: ANN001
+        return payload
+
+    monkeypatch.setattr("app.kanban_ai.complete_openrouter_json_schema", fake_schema)
+
+    result = run_kanban_ai_turn(
+        board=INITIAL_BOARD,
+        user_message="mueve la unica carta que esta en discovery al container de backlog",
+        history=[],
+    )
+
+    assert result.reply == "Listo: actualicé el tablero."
+    backlog_ids = next(column.cardIds for column in result.board_update.columns if column.id == "col-backlog")
+    assert "card-3" in backlog_ids
 
 
 def test_invalid_ai_json_raises(monkeypatch: pytest.MonkeyPatch) -> None:

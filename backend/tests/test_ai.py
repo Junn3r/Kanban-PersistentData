@@ -56,6 +56,31 @@ def test_openrouter_request_uses_expected_model_and_prompt(
     assert "What is 2+2?" in payload
 
 
+def test_extract_message_content_falls_back_to_reasoning_when_content_null() -> None:
+    data = {
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "refusal": None,
+                    "reasoning": "Need to move card-1.",
+                    "reasoning_details": [
+                        {
+                            "type": "reasoning.text",
+                            "text": "Need to move card-1.",
+                            "format": "unknown",
+                            "index": 0,
+                        }
+                    ],
+                }
+            }
+        ]
+    }
+
+    assert extract_message_content(data) == "Need to move card-1."
+
+
 def test_extract_message_content_supports_chunked_content() -> None:
     data = {
         "choices": [

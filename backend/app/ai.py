@@ -78,6 +78,34 @@ def post_openrouter_chat(
     return data
 
 
+def fallback_assistant_text(message: dict[str, Any]) -> str:
+    """Some OpenRouter models return content=null but put text in reasoning fields."""
+    chunks: list[str] = []
+
+    reasoning = message.get("reasoning")
+    if isinstance(reasoning, str) and reasoning.strip():
+        chunks.append(reasoning.strip())
+
+    details = message.get("reasoning_details")
+    if isinstance(details, list):
+        for item in details:
+            if not isinstance(item, dict):
+                continue
+            text = item.get("text")
+            if isinstance(text, str) and text.strip():
+                chunks.append(text.strip())
+
+    # Dedupe while keeping order (reasoning often repeats reasoning_details[0].text)
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for part in chunks:
+        if part not in seen:
+            seen.add(part)
+            ordered.append(part)
+
+    return "\n".join(ordered)
+
+
 def normalize_assistant_content(content: Any) -> str:
     if content is None:
         return ""
@@ -139,6 +167,10 @@ def extract_message_content(data: dict[str, Any]) -> str:
         refusal = message.get("refusal")
         if isinstance(refusal, str) and refusal.strip():
             raise OpenRouterRequestError(f"OpenRouter refused the request: {refusal.strip()}")
+
+        fallback = fallback_assistant_text(message)
+        if fallback:
+            return fallback
 
         preview = json.dumps(message, ensure_ascii=False)
         if len(preview) > 1200:

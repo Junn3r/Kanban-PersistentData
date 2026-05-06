@@ -8,11 +8,30 @@ describe("AuthenticatedApp", () => {
   beforeEach(() => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => {
-        return new Response(JSON.stringify(initialData), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
+      vi.fn(async (url: string, options?: RequestInit) => {
+        const u = url.toString();
+        if (u.includes("/ai/chat")) {
+          return new Response(
+            JSON.stringify({
+              reply: "Mock",
+              board_changed: false,
+              board: initialData,
+            }),
+            {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }
+          );
+        }
+        return new Response(
+          JSON.stringify(
+            options?.method === "PUT" ? JSON.parse(options.body as string) : initialData
+          ),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }
+        );
       })
     );
   });

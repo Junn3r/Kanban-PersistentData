@@ -1,4 +1,4 @@
-git# Project Management MVP Plan
+# Project Management MVP Plan
 
 This plan breaks the MVP into approval checkpoints. Complete one part at a time, verify its tests and success criteria, then ask the user for approval before moving to the next part.
 
@@ -169,20 +169,24 @@ Success criteria:
 
 ## Part 10: AI Chat Sidebar
 
-- [ ] Add a sidebar chat widget to the Kanban UI.
-- [ ] Show conversation history during the session.
-- [ ] Send user messages to the backend AI endpoint.
-- [ ] Refresh the board automatically when the AI returns a board update.
-- [ ] Keep the sidebar visually consistent with the existing color scheme and MVP scope.
+- [x] Add a sidebar chat widget to the Kanban UI.
+- [x] Show conversation history during the session.
+- [x] Send user messages to the backend AI endpoint.
+- [x] Refresh the board automatically when the AI returns a board update.
+- [x] Keep the sidebar visually consistent with the existing color scheme and MVP scope.
 
 Tests:
-- [ ] Frontend unit tests verify chat message rendering and submission.
-- [ ] Frontend unit tests verify board refresh after AI update.
-- [ ] E2E test verifies a mocked AI response appears in the sidebar.
-- [ ] E2E test verifies a mocked AI board update refreshes the Kanban.
-- [ ] Backend AI tests from Part 9 still pass.
+- [x] Frontend unit tests verify chat message rendering and submission.
+- [x] Frontend unit tests verify board refresh after AI update.
+- [x] E2E test verifies a mocked AI response appears in the sidebar.
+- [x] E2E test verifies a mocked AI board update refreshes the Kanban.
+- [x] Backend AI tests from Part 9 still pass.
+
+E2E runs against `PLAYWRIGHT_BASE_URL` (see `frontend/playwright.config.ts`). That server must serve the **same** bundle as your workspace: after UI changes, run `npm run build` in `frontend/`, copy `frontend/out/` into `backend/app/static/frontend/`, then restart the API process or rebuild the Docker image before `npm run test:e2e`.
 
 Success criteria:
-- The user can chat with the AI from the sidebar.
-- AI-driven board changes appear without manual refresh.
-- Manual Kanban workflows remain usable with the sidebar present.
+- [x] The user can chat with the AI from the sidebar.
+- [x] AI-driven board changes appear without manual refresh.
+- [x] Manual Kanban workflows remain usable with the sidebar present.
+
+**MVP plan scope:** Parts 1–10 are complete; there are no further phases in this document. Further work (deployment, real auth, multi-user, etc.) would be a new plan or backlog outside this MVP checklist.

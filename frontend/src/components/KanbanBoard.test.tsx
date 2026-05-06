@@ -1,25 +1,41 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { initialData } from "@/lib/kanban";
 
+const mockFetch = () =>
+  vi.fn(async (url: string, options?: RequestInit) => {
+    const u = url.toString();
+    if (u.includes("/ai/chat")) {
+      return new Response(
+        JSON.stringify({
+          reply: "Mock AI reply",
+          board_changed: false,
+          board: initialData,
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }
+      );
+    }
+    return new Response(
+      JSON.stringify(
+        options?.method === "PUT" ? JSON.parse(options.body as string) : initialData
+      ),
+      {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+  });
+
 const getFirstColumn = async () => (await screen.findAllByTestId(/column-/i))[0];
 
 describe("KanbanBoard", () => {
   beforeEach(() => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_url: string, options?: RequestInit) => {
-        return new Response(
-          JSON.stringify(options?.method === "PUT" ? JSON.parse(options.body as string) : initialData),
-          {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          }
-        );
-      })
-    );
+    vi.stubGlobal("fetch", mockFetch());
   });
 
   afterEach(() => {
@@ -74,5 +90,66 @@ describe("KanbanBoard", () => {
     render(<KanbanBoard />);
 
     expect(await screen.findByRole("heading", { name: /board unavailable/i })).toBeVisible();
+  });
+
+  it("submits a chat message and shows the assistant reply", async () => {
+    render(<KanbanBoard />);
+    await screen.findAllByTestId(/column-/i);
+
+    await userEvent.type(screen.getByTestId("ai-chat-input"), "Hello AI");
+    await userEvent.click(screen.getByRole("button", { name: /^send$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-chat-messages")).toHaveTextContent("Mock AI reply");
+    });
+    expect(screen.getByTestId("ai-chat-messages")).toHaveTextContent("Hello AI");
+  });
+
+  it("refreshes the board when the AI returns an updated board", async () => {
+    const renamedBoard = {
+      ...initialData,
+      columns: initialData.columns.map((column, index) =>
+        index === 0 ? { ...column, title: "AI Chat Rename" } : column
+      ),
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, options?: RequestInit) => {
+        const u = url.toString();
+        if (u.includes("/ai/chat")) {
+          return new Response(
+            JSON.stringify({
+              reply: "Renamed.",
+              board_changed: true,
+              board: renamedBoard,
+            }),
+            {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }
+          );
+        }
+        return new Response(
+          JSON.stringify(
+            options?.method === "PUT" ? JSON.parse(options.body as string) : initialData
+          ),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }
+        );
+      })
+    );
+
+    render(<KanbanBoard />);
+    const column = await getFirstColumn();
+
+    await userEvent.type(screen.getByTestId("ai-chat-input"), "Rename backlog");
+    await userEvent.click(screen.getByRole("button", { name: /^send$/i }));
+
+    await waitFor(() => {
+      expect(within(column).getByLabelText("Column title")).toHaveValue("AI Chat Rename");
+    });
   });
 });
