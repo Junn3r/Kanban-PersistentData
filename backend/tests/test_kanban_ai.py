@@ -32,13 +32,15 @@ def client(tmp_path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 
 def test_prompt_includes_board_json_and_history() -> None:
+    from app.kanban_ai import ChatMessage
+
     history_user_content = "Earlier question about backlog."
     messages = build_kanban_ai_messages(
         board=INITIAL_BOARD,
         user_message="What is in Discovery?",
         history=[
-            {"role": "user", "content": history_user_content},
-            {"role": "assistant", "content": "I'll check the board JSON."},
+            ChatMessage(role="user", content=history_user_content),
+            ChatMessage(role="assistant", content="I'll check the board JSON."),
         ],
     )
 
@@ -246,7 +248,7 @@ def test_run_kanban_only_card_move_localized_reply(monkeypatch: pytest.MonkeyPat
     assert "card-3" in backlog_ids
 
 
-def test_invalid_ai_json_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_invalid_ai_json_falls_back_to_text_reply(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_schema(*args, **kwargs):  # noqa: ANN001
         return "{not-json"
 
@@ -254,12 +256,12 @@ def test_invalid_ai_json_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.kanban_ai.complete_openrouter_plain_json", fake_schema)
     monkeypatch.setattr("app.kanban_ai.complete_openrouter_plain_text_json", fake_schema)
 
-    with pytest.raises(OpenRouterRequestError):
-        run_kanban_ai_turn(
-            board=INITIAL_BOARD,
-            user_message="Hello",
-            history=[],
-        )
+    result = run_kanban_ai_turn(
+        board=INITIAL_BOARD,
+        user_message="Hello",
+        history=[],
+    )
+    assert result.board_update is None
 
 
 def test_invalid_board_payload_raises(monkeypatch: pytest.MonkeyPatch) -> None:

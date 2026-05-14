@@ -604,8 +604,7 @@ def run_kanban_ai_turn(
         structured = AiStructuredResponse.model_validate(parsed)
     except ValidationError as error:
         raise OpenRouterRequestError(
-            "AI structured response failed validation: "
-            + json.dumps(error.errors(include_url=False), ensure_ascii=False)
+            "AI structured response failed validation: " + str(error)
         ) from error
 
     if structured.board_update is None:

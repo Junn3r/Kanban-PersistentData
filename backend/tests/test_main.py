@@ -94,7 +94,9 @@ def test_unknown_user_board_returns_404(client: TestClient) -> None:
     assert response.status_code == 404
 
 
-def test_ai_connectivity_reports_missing_key(client: TestClient) -> None:
+def test_ai_connectivity_reports_missing_key(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+
     response = client.get("/api/ai/connectivity")
 
     assert response.status_code == 503
@@ -106,8 +108,8 @@ def test_ai_connectivity_returns_mocked_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("app.main.run_connectivity_check", lambda: "4")
+    monkeypatch.setattr("app.main.OPENROUTER_MODEL", "openai/test-model:free")
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.setenv("OPENROUTER_MODEL", "openai/test-model:free")
 
     response = client.get("/api/ai/connectivity")
 
