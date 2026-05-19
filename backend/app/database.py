@@ -81,8 +81,6 @@ def ensure_default_user_and_board(connection: sqlite3.Connection) -> None:
 
 
 def read_board(username: str) -> Board | None:
-    initialize_database()
-
     with connect() as connection:
         row = connection.execute(
             """
@@ -101,8 +99,6 @@ def read_board(username: str) -> Board | None:
 
 
 def replace_board(username: str, board: Board) -> Board | None:
-    initialize_database()
-
     with connect() as connection:
         user = connection.execute(
             "SELECT id FROM users WHERE username = ?",
@@ -112,7 +108,7 @@ def replace_board(username: str, board: Board) -> Board | None:
         if user is None:
             return None
 
-        connection.execute(
+        result = connection.execute(
             """
             UPDATE boards
             SET board_json = ?, updated_at = CURRENT_TIMESTAMP
@@ -120,5 +116,8 @@ def replace_board(username: str, board: Board) -> Board | None:
             """,
             (board.model_dump_json(), user["id"]),
         )
+
+        if result.rowcount == 0:
+            return None
 
     return board

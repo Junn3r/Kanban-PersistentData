@@ -125,9 +125,11 @@ def chat_with_ai(username: str, body: AiChatRequest) -> AiChatResponse:
 
 @app.get("/{path:path}")
 def read_static_frontend_file(path: str) -> FileResponse:
-    frontend_file = FRONTEND_DIR / path
-    if frontend_file.is_file():
-        return FileResponse(frontend_file)
+    resolved = (FRONTEND_DIR / path).resolve()
+    if not str(resolved).startswith(str(FRONTEND_DIR.resolve())):
+        raise HTTPException(status_code=404)
+    if resolved.is_file():
+        return FileResponse(resolved)
     if FRONTEND_INDEX.exists():
         return FileResponse(FRONTEND_INDEX)
     return FileResponse(SCAFFOLD_INDEX)

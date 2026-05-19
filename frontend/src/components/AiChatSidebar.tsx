@@ -51,7 +51,9 @@ export const AiChatSidebar = ({
         { role: "assistant", content: result.reply },
       ]);
 
-      onBoardFromAi(result.board);
+      if (result.board_changed) {
+        onBoardFromAi(result.board);
+      }
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Unable to reach AI.";

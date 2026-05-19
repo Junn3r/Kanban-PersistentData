@@ -23,7 +23,7 @@ class ChatMessage(BaseModel):
 
 class AiChatRequest(BaseModel):
     message: str
-    history: list[ChatMessage] = Field(default_factory=list)
+    history: list[ChatMessage] = Field(default_factory=list, max_length=50)
 
 
 class AiStructuredResponse(BaseModel):

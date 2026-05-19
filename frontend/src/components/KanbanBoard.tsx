@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -43,9 +43,10 @@ export const KanbanBoard = ({ username = "user", onLogout }: KanbanBoardProps) =
   }, []);
 
   const collisionDetection: CollisionDetection = (args) => {
+    const columnIds = new Set(board?.columns.map((c) => c.id) ?? []);
     const preferColumns = (collisions: ReturnType<typeof closestCenter>) => {
       const columnCollision = collisions.find((collision) =>
-        String(collision.id).startsWith("col-")
+        columnIds.has(String(collision.id))
       );
       return columnCollision ? [columnCollision] : collisions;
     };
@@ -90,6 +91,8 @@ export const KanbanBoard = ({ username = "user", onLogout }: KanbanBoardProps) =
     });
   };
 
+  const renameDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const applyBoardUpdate = (update: (board: BoardData) => BoardData) => {
     setBoard((prev) => {
       if (!prev) {
@@ -127,12 +130,18 @@ export const KanbanBoard = ({ username = "user", onLogout }: KanbanBoardProps) =
   };
 
   const handleRenameColumn = (columnId: string, title: string) => {
-    applyBoardUpdate((prev) => ({
-      ...prev,
-      columns: prev.columns.map((column) =>
-        column.id === columnId ? { ...column, title } : column
-      ),
-    }));
+    setBoard((prev) => {
+      if (!prev) return prev;
+      const nextBoard = {
+        ...prev,
+        columns: prev.columns.map((column) =>
+          column.id === columnId ? { ...column, title } : column
+        ),
+      };
+      if (renameDebounceRef.current) clearTimeout(renameDebounceRef.current);
+      renameDebounceRef.current = setTimeout(() => persistBoard(nextBoard), 500);
+      return nextBoard;
+    });
   };
 
   const handleAddCard = (columnId: string, title: string, details: string) => {
@@ -151,23 +160,17 @@ export const KanbanBoard = ({ username = "user", onLogout }: KanbanBoardProps) =
     }));
   };
 
-  const handleDeleteCard = (columnId: string, cardId: string) => {
-    applyBoardUpdate((prev) => {
-      return {
-        ...prev,
-        cards: Object.fromEntries(
-          Object.entries(prev.cards).filter(([id]) => id !== cardId)
-        ),
-        columns: prev.columns.map((column) =>
-          column.id === columnId
-            ? {
-                ...column,
-                cardIds: column.cardIds.filter((id) => id !== cardId),
-              }
-            : column
-        ),
-      };
-    });
+  const handleDeleteCard = (_columnId: string, cardId: string) => {
+    applyBoardUpdate((prev) => ({
+      ...prev,
+      cards: Object.fromEntries(
+        Object.entries(prev.cards).filter(([id]) => id !== cardId)
+      ),
+      columns: prev.columns.map((column) => ({
+        ...column,
+        cardIds: column.cardIds.filter((id) => id !== cardId),
+      })),
+    }));
   };
 
   const activeCard = activeCardId ? cardsById[activeCardId] : null;

@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run *)",
+      "PowerShell(robocopy \"C:\\\\Users\\\\Junner\\\\Documents\\\\Cursor\\\\pm\\\\pm\\\\frontend\\\\out\" \"C:\\\\Users\\\\Junner\\\\Documents\\\\Cursor\\\\pm\\\\pm\\\\backend\\\\app\\\\static\\\\frontend\" /E /NFL /NDL /NJH /NJS; if \\($LASTEXITCODE -le 7\\) { \"Copiado OK\" } else { \"Error: $LASTEXITCODE\" })",
+      "Bash(uv run *)",
+      "Bash(curl -s http://localhost:8000/health)",
+      "Bash(curl *)",
+      "Bash(python3 -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\('columns:', len\\(d['columns']\\), '| cards:', len\\(d['cards']\\)\\)\")"
+    ]
+  }
+}
