@@ -11,6 +11,7 @@ type KanbanColumnProps = {
   onRename: (columnId: string, title: string) => void;
   onAddCard: (columnId: string, title: string, details: string) => void;
   onDeleteCard: (columnId: string, cardId: string) => void;
+  onEditCard?: (cardId: string) => void;
 };
 
 export const KanbanColumn = ({
@@ -19,55 +20,61 @@ export const KanbanColumn = ({
   onRename,
   onAddCard,
   onDeleteCard,
+  onEditCard,
 }: KanbanColumnProps) => {
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
 
   return (
     <section
       className={clsx(
-        "relative flex min-h-[520px] flex-col rounded-3xl border border-[var(--stroke)] bg-[var(--surface-strong)] p-4 shadow-[var(--shadow)] transition",
-        isOver && "ring-2 ring-[var(--accent-yellow)]"
+        "relative flex w-[280px] xl:w-auto flex-col rounded-xl border border-[var(--stroke)] bg-[var(--surface-strong)] shadow-sm transition",
+        isOver && "ring-2 ring-[var(--accent-yellow)] border-[var(--accent-yellow)]"
       )}
       data-testid={`column-${column.id}`}
     >
-      <div ref={setNodeRef} className="pointer-events-none absolute inset-0" />
-      <div className="flex items-start justify-between gap-3">
-        <div className="w-full">
-          <div className="flex items-center gap-3">
-            <div className="h-2 w-10 rounded-full bg-[var(--accent-yellow)]" />
-            <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">
-              {cards.length} cards
-            </span>
-          </div>
-          <input
-            value={column.title}
-            onChange={(event) => onRename(column.id, event.target.value)}
-            className="mt-3 w-full bg-transparent font-display text-lg font-semibold text-[var(--navy-dark)] outline-none"
-            aria-label="Column title"
+      <header className="flex items-center gap-2 border-b border-[var(--stroke)] px-3 py-2.5">
+        <span
+          className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent-yellow)]"
+          aria-hidden="true"
+        />
+        <input
+          value={column.title}
+          onChange={(event) => onRename(column.id, event.target.value)}
+          className="min-w-0 flex-1 bg-transparent font-display text-sm font-semibold text-[var(--navy-dark)] outline-none focus:text-[var(--primary-blue)]"
+          aria-label="Column title"
+        />
+        <span
+          className="shrink-0 rounded-md bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--gray-text)]"
+          aria-label={`${cards.length} cards`}
+        >
+          {cards.length}
+        </span>
+      </header>
+
+      <div ref={setNodeRef} className="relative flex flex-1 flex-col min-h-0">
+        <div className="flex flex-1 flex-col gap-2 overflow-y-auto px-2.5 py-2.5 min-h-[120px]">
+          <SortableContext items={column.cardIds} strategy={verticalListSortingStrategy}>
+            {cards.map((card) => (
+              <KanbanCard
+                key={card.id}
+                card={card}
+                onDelete={(cardId) => onDeleteCard(column.id, cardId)}
+                onEdit={onEditCard}
+              />
+            ))}
+          </SortableContext>
+          {cards.length === 0 && (
+            <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-[var(--stroke)] px-3 py-8 text-center text-[11px] font-semibold uppercase tracking-[0.15em] text-[var(--gray-text)]">
+              Drop a card here
+            </div>
+          )}
+        </div>
+        <div className="border-t border-[var(--stroke)] px-2.5 py-2">
+          <NewCardForm
+            onAdd={(title, details) => onAddCard(column.id, title, details)}
           />
         </div>
       </div>
-      <div
-        className="mt-4 flex min-h-[260px] flex-1 flex-col gap-3"
-      >
-        <SortableContext items={column.cardIds} strategy={verticalListSortingStrategy}>
-          {cards.map((card) => (
-            <KanbanCard
-              key={card.id}
-              card={card}
-              onDelete={(cardId) => onDeleteCard(column.id, cardId)}
-            />
-          ))}
-        </SortableContext>
-        {cards.length === 0 && (
-          <div className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-[var(--stroke)] px-3 py-6 text-center text-xs font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">
-            Drop a card here
-          </div>
-        )}
-      </div>
-      <NewCardForm
-        onAdd={(title, details) => onAddCard(column.id, title, details)}
-      />
     </section>
   );
 };

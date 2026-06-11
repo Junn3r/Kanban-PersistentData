@@ -1,7 +1,49 @@
+export type Priority = "low" | "medium" | "high" | "urgent";
+
 export type Card = {
   id: string;
   title: string;
   details: string;
+  labels?: string[];
+  priority?: Priority | null;
+  due_date?: string | null;
+  assignee?: string | null;
+};
+
+export const PRIORITY_OPTIONS: Priority[] = ["low", "medium", "high", "urgent"];
+
+export const priorityRank = (priority: Card["priority"]): number => {
+  switch (priority) {
+    case "urgent":
+      return 4;
+    case "high":
+      return 3;
+    case "medium":
+      return 2;
+    case "low":
+      return 1;
+    default:
+      return 0;
+  }
+};
+
+export const isDueDateOverdue = (
+  dueDate: string | null | undefined,
+  today: Date = new Date()
+): boolean => {
+  if (!dueDate) {
+    return false;
+  }
+  const candidate = new Date(`${dueDate}T00:00:00`);
+  if (Number.isNaN(candidate.getTime())) {
+    return false;
+  }
+  const todayStart = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate()
+  );
+  return candidate.getTime() < todayStart.getTime();
 };
 
 export type Column = {

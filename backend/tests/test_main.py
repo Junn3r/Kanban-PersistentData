@@ -51,13 +51,20 @@ def test_database_creation_seeds_default_user_and_board(
 
     with sqlite3.connect(database_path) as connection:
         user = connection.execute(
-            "SELECT username, password FROM users WHERE username = 'user'"
+            "SELECT username, password_hash, display_name FROM users WHERE username = 'user'"
         ).fetchone()
-        board = connection.execute("SELECT board_json FROM boards").fetchone()
+        board = connection.execute(
+            "SELECT title, board_json FROM boards"
+        ).fetchone()
 
-    assert user == ("user", "password")
+    assert user is not None
+    assert user[0] == "user"
+    # Default password is now hashed (PBKDF2), not plaintext.
+    assert user[1] and user[1].startswith("pbkdf2_")
+    assert user[2]
     assert board is not None
-    assert "col-backlog" in board[0]
+    assert board[0]
+    assert "col-backlog" in board[1]
 
 
 def test_read_default_user_board(client: TestClient) -> None:

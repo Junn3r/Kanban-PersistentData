@@ -17,13 +17,18 @@ export const metadata: Metadata = {
   description: "A focused, single-board kanban workspace.",
 };
 
+const themeInitScript = `(function(){try{var t=localStorage.getItem('pm-theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" data-theme="light" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body className={`${displayFont.variable} ${bodyFont.variable}`}>
         {children}
       </body>

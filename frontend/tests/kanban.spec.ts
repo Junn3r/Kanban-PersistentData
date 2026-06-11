@@ -5,31 +5,56 @@ import initialBoard from "./fixtures/initial-board.json";
 const signIn = async (page: import("@playwright/test").Page) => {
   await page.goto("/");
   await page.getByLabel("Username").fill("user");
-  await page.getByLabel("Password").fill("password");
-  await page.getByRole("button", { name: /sign in/i }).click();
-  await expect(page.getByRole("heading", { name: "Kanban Studio" })).toBeVisible();
+  await page.getByLabel("Password", { exact: true }).fill("password");
+  await page.getByRole("button", { name: /^sign in$/i }).click();
+  await expect(page.getByLabel(/board title/i)).toBeVisible();
+};
+
+const resetDefaultBoard = async (
+  request: import("@playwright/test").APIRequestContext,
+  board: unknown
+) => {
+  const put = await request.put("/api/users/user/board", {
+    data: board,
+    headers: { "Content-Type": "application/json" },
+  });
+  expect(put.ok()).toBeTruthy();
+};
+
+const getBoardId = async (
+  request: import("@playwright/test").APIRequestContext
+) => {
+  // Log in via the API to get a session, then list boards.
+  const login = await request.post("/api/auth/login", {
+    data: { username: "user", password: "password" },
+    headers: { "Content-Type": "application/json" },
+  });
+  expect(login.ok()).toBeTruthy();
+  const boards = await request.get("/api/boards");
+  expect(boards.ok()).toBeTruthy();
+  const payload = (await boards.json()) as Array<{ id: number }>;
+  return payload[0].id;
 };
 
 test("requires sign in before showing the kanban board", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /sign in/i })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Kanban Studio" })).not.toBeVisible();
+  await expect(page.getByLabel(/board title/i)).not.toBeVisible();
 });
 
 test("keeps invalid credentials on the login screen", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Username").fill("wrong");
-  await page.getByLabel("Password").fill("wrong");
-  await page.getByRole("button", { name: /sign in/i }).click();
+  await page.getByLabel("Password", { exact: true }).fill("wrongpassword");
+  await page.getByRole("button", { name: /^sign in$/i }).click();
   await expect(
-    page.getByText("Use username user and password password.")
+    page.getByText(/invalid username or password/i)
   ).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Kanban Studio" })).not.toBeVisible();
+  await expect(page.getByLabel(/board title/i)).not.toBeVisible();
 });
 
 test("loads the kanban board", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByRole("heading", { name: "Kanban Studio" })).toBeVisible();
   await expect(page.locator('[data-testid^="column-"]')).toHaveCount(5);
 });
 
@@ -53,16 +78,13 @@ test("persists a column rename after reload", async ({ page }) => {
   const titleInput = firstColumn.getByLabel("Column title");
   const saveRequest = page.waitForResponse(
     (response) =>
-      response.url().includes("/api/users/user/board") &&
+      /\/api\/boards\/\d+$/.test(response.url()) &&
       response.request().method() === "PUT"
   );
   await titleInput.fill(columnName);
   await saveRequest;
 
   await page.reload();
-  await page.getByLabel("Username").fill("user");
-  await page.getByLabel("Password").fill("password");
-  await page.getByRole("button", { name: /sign in/i }).click();
 
   await expect(
     page.locator('[data-testid^="column-"]').first().getByLabel("Column title")
@@ -70,12 +92,7 @@ test("persists a column rename after reload", async ({ page }) => {
 });
 
 test("moves a card between columns", async ({ page, request }) => {
-  // Earlier tests persist SQLite state (rename, extra cards). Reset so card-1 starts in Backlog.
-  const put = await request.put("/api/users/user/board", {
-    data: initialBoard,
-    headers: { "Content-Type": "application/json" },
-  });
-  expect(put.ok()).toBeTruthy();
+  await resetDefaultBoard(request, initialBoard);
 
   await signIn(page);
   const card = page.getByTestId("card-card-1");
@@ -105,11 +122,7 @@ test("moves a card between columns", async ({ page, request }) => {
 });
 
 test("allows dropping into an empty column", async ({ page, request }) => {
-  const put = await request.put("/api/users/user/board", {
-    data: boardEmptyDiscovery,
-    headers: { "Content-Type": "application/json" },
-  });
-  expect(put.ok()).toBeTruthy();
+  await resetDefaultBoard(request, boardEmptyDiscovery);
 
   await page.setViewportSize({ width: 1920, height: 1080 });
 
@@ -150,17 +163,23 @@ test("logs out and returns to the login screen", async ({ page }) => {
   await signIn(page);
   await page.getByRole("button", { name: /log out/i }).click();
   await expect(page.getByRole("heading", { name: /sign in/i })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Kanban Studio" })).not.toBeVisible();
+  await expect(page.getByLabel(/board title/i)).not.toBeVisible();
 });
 
-test("shows a mocked AI reply in the chat sidebar", async ({ page }) => {
+test("shows a mocked AI reply in the chat sidebar", async ({ page, request }) => {
+  const boardId = await getBoardId(request);
   let boardSnapshot: unknown = null;
 
-  await page.route("**/api/users/user/board**", async (route, request) => {
+  await page.route(`**/api/boards/${boardId}`, async (route, requestObj) => {
     const response = await route.fetch();
     const body = await response.text();
-    if (request.method() === "GET") {
-      boardSnapshot = JSON.parse(body) as unknown;
+    if (requestObj.method() === "GET") {
+      try {
+        const parsed = JSON.parse(body) as { board?: unknown };
+        boardSnapshot = parsed.board ?? null;
+      } catch {
+        /* ignore */
+      }
     }
     await route.fulfill({
       status: response.status(),
@@ -169,7 +188,7 @@ test("shows a mocked AI reply in the chat sidebar", async ({ page }) => {
     });
   });
 
-  await page.route("**/api/users/user/ai/chat", async (route) => {
+  await page.route(`**/api/boards/${boardId}/ai/chat`, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -183,18 +202,26 @@ test("shows a mocked AI reply in the chat sidebar", async ({ page }) => {
 
   await signIn(page);
   await page.getByTestId("ai-chat-input").fill("Hi");
-  await page.getByRole("button", { name: /send/i }).click();
-  await expect(page.getByTestId("ai-chat-messages")).toContainText("Mock AI says hello.");
+  await page.getByRole("button", { name: /^send$/i }).click();
+  await expect(page.getByTestId("ai-chat-messages")).toContainText(
+    "Mock AI says hello."
+  );
 });
 
-test("applies a mocked AI board update in the UI", async ({ page }) => {
+test("applies a mocked AI board update in the UI", async ({ page, request }) => {
+  const boardId = await getBoardId(request);
   let boardSnapshot: Record<string, unknown> | null = null;
 
-  await page.route("**/api/users/user/board**", async (route, request) => {
+  await page.route(`**/api/boards/${boardId}`, async (route, requestObj) => {
     const response = await route.fetch();
     const body = await response.text();
-    if (request.method() === "GET") {
-      boardSnapshot = JSON.parse(body) as Record<string, unknown>;
+    if (requestObj.method() === "GET") {
+      try {
+        const parsed = JSON.parse(body) as { board?: Record<string, unknown> };
+        boardSnapshot = parsed.board ?? null;
+      } catch {
+        /* ignore */
+      }
     }
     await route.fulfill({
       status: response.status(),
@@ -203,7 +230,7 @@ test("applies a mocked AI board update in the UI", async ({ page }) => {
     });
   });
 
-  await page.route("**/api/users/user/ai/chat", async (route) => {
+  await page.route(`**/api/boards/${boardId}/ai/chat`, async (route) => {
     const b = boardSnapshot;
     if (!b || !Array.isArray(b.columns)) {
       await route.fulfill({ status: 500, body: "missing board snapshot" });
@@ -225,8 +252,35 @@ test("applies a mocked AI board update in the UI", async ({ page }) => {
 
   await signIn(page);
   await page.getByTestId("ai-chat-input").fill("Rename first column");
-  await page.getByRole("button", { name: /send/i }).click();
+  await page.getByRole("button", { name: /^send$/i }).click();
   await expect(
     page.locator('[data-testid^="column-"]').first().getByLabel("Column title")
   ).toHaveValue("E2E AI Column");
+});
+
+test("registers a new user and lands on their fresh board", async ({ page }) => {
+  const username = `e2e${Date.now().toString(36)}`;
+
+  await page.goto("/");
+  await page.getByRole("button", { name: /create one/i }).click();
+  await page.getByLabel(/^username/i).fill(username);
+  await page.getByLabel(/^password/i).fill("supersecret");
+  await page.getByRole("button", { name: /create account/i }).click();
+
+  await expect(page.getByLabel(/board title/i)).toBeVisible();
+  await expect(page.locator('[data-testid^="column-"]').first()).toBeVisible();
+});
+
+test("creates and switches between multiple boards for the same user", async ({
+  page,
+}) => {
+  await signIn(page);
+
+  await page.getByTestId("board-switcher").getByRole("button").first().click();
+  await page.getByPlaceholder(/new board title/i).fill("Second board");
+  await page.getByRole("button", { name: /create board/i }).click();
+
+  await expect(page.getByLabel("Board title", { exact: true })).toHaveValue(
+    "Second board"
+  );
 });

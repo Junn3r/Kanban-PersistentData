@@ -1,36 +1,43 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { loginUser, type CurrentUser } from "@/lib/api";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 type LoginFormProps = {
-  onLogin: () => void;
+  onLogin: (user: CurrentUser) => void;
+  onSwitchToRegister?: () => void;
 };
 
-const VALID_USERNAME = "user";
-const VALID_PASSWORD = "password";
-
-export const LoginForm = ({ onLogin }: LoginFormProps) => {
+export const LoginForm = ({ onLogin, onSwitchToRegister }: LoginFormProps) => {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-
-    if (username === VALID_USERNAME && password === VALID_PASSWORD) {
-      setError("");
-      onLogin();
-      return;
+    setError("");
+    setBusy(true);
+    try {
+      const user = await loginUser(username.trim(), password);
+      onLogin(user);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Login failed.";
+      setError(message);
+    } finally {
+      setBusy(false);
     }
-
-    setError("Use username user and password password.");
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[var(--surface)] px-6 py-12">
-      <section className="w-full max-w-[420px] rounded-[8px] border border-[var(--stroke)] bg-white p-8 shadow-[var(--shadow)]">
+    <main className="relative flex min-h-screen items-center justify-center bg-[var(--surface)] px-6 py-12">
+      <div className="absolute right-5 top-5">
+        <ThemeToggle />
+      </div>
+      <section className="w-full max-w-[420px] rounded-[8px] border border-[var(--stroke)] bg-[var(--surface-strong)] p-8 shadow-[var(--shadow)]">
         <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[var(--gray-text)]">
-          Project Management MVP
+          Project Management
         </p>
         <h1 className="mt-3 font-display text-3xl font-semibold text-[var(--navy-dark)]">
           Sign in
@@ -49,6 +56,7 @@ export const LoginForm = ({ onLogin }: LoginFormProps) => {
               onChange={(event) => setUsername(event.target.value)}
               className="mt-2 w-full rounded-[8px] border border-[var(--stroke)] px-3 py-3 text-sm font-medium text-[var(--navy-dark)] outline-none transition focus:border-[var(--primary-blue)]"
               autoComplete="username"
+              required
             />
           </div>
           <div>
@@ -65,6 +73,7 @@ export const LoginForm = ({ onLogin }: LoginFormProps) => {
               onChange={(event) => setPassword(event.target.value)}
               className="mt-2 w-full rounded-[8px] border border-[var(--stroke)] px-3 py-3 text-sm font-medium text-[var(--navy-dark)] outline-none transition focus:border-[var(--primary-blue)]"
               autoComplete="current-password"
+              required
             />
           </div>
           {error ? (
@@ -74,11 +83,27 @@ export const LoginForm = ({ onLogin }: LoginFormProps) => {
           ) : null}
           <button
             type="submit"
-            className="w-full rounded-[8px] bg-[var(--secondary-purple)] px-4 py-3 text-sm font-semibold uppercase tracking-wide text-white transition hover:brightness-110"
+            disabled={busy}
+            className="w-full rounded-[8px] bg-[var(--secondary-purple)] px-4 py-3 text-sm font-semibold uppercase tracking-wide text-white transition hover:brightness-110 disabled:opacity-60"
           >
-            Sign in
+            {busy ? "Signing in…" : "Sign in"}
           </button>
         </form>
+        {onSwitchToRegister ? (
+          <p className="mt-5 text-center text-xs text-[var(--gray-text)]">
+            Need an account?{" "}
+            <button
+              type="button"
+              onClick={onSwitchToRegister}
+              className="font-semibold text-[var(--primary-blue)] hover:underline"
+            >
+              Create one
+            </button>
+          </p>
+        ) : null}
+        <p className="mt-4 text-center text-[11px] text-[var(--gray-text)]">
+          Demo account: <code>user</code> / <code>password</code>
+        </p>
       </section>
     </main>
   );

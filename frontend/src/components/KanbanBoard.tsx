@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -17,22 +17,53 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { AiChatSidebar } from "@/components/AiChatSidebar";
+import { CardEditDialog } from "@/components/CardEditDialog";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
-import { readBoard, updateBoard } from "@/lib/api";
-import { createId, moveCard, type BoardData } from "@/lib/kanban";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import {
+  readBoard,
+  readBoardEnvelope,
+  updateBoard,
+  updateBoardEnvelope,
+  type BoardSummary,
+  type CurrentUser,
+} from "@/lib/api";
+import { createId, moveCard, type BoardData, type Card } from "@/lib/kanban";
 
 type KanbanBoardProps = {
+  // Legacy: username-based fetch (kept for older tests / demos).
   username?: string;
   onLogout?: () => void;
+
+  // New: multi-board mode.
+  boardId?: number;
+  user?: CurrentUser;
+  boards?: BoardSummary[];
+  switcher?: ReactNode;
+  onSelectBoard?: (boardId: number) => void;
+  onCreateBoard?: (title: string) => Promise<void> | void;
+  onDeleteBoard?: (boardId: number) => Promise<void> | void;
+  onBoardMetaChange?: (title: string, boardId: number) => void;
 };
 
-export const KanbanBoard = ({ username = "user", onLogout }: KanbanBoardProps) => {
+export const KanbanBoard = ({
+  username = "user",
+  onLogout,
+  boardId,
+  user,
+  boards,
+  switcher,
+  onBoardMetaChange,
+}: KanbanBoardProps) => {
   const [board, setBoard] = useState<BoardData | null>(null);
+  const [boardTitle, setBoardTitle] = useState<string | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [lastOverId, setLastOverId] = useState<string | null>(null);
   const [debugEnabled, setDebugEnabled] = useState(false);
+  const [chatOpen, setChatOpen] = useState(true);
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -71,27 +102,55 @@ export const KanbanBoard = ({ username = "user", onLogout }: KanbanBoardProps) =
   );
 
   useEffect(() => {
+    let active = true;
     const loadBoard = async () => {
       try {
         setError("");
-        setBoard(await readBoard(username));
+        if (boardId !== undefined) {
+          const envelope = await readBoardEnvelope(boardId);
+          if (!active) return;
+          setBoard(envelope.board);
+          setBoardTitle(envelope.title);
+        } else {
+          const data = await readBoard(username);
+          if (!active) return;
+          setBoard(data);
+          setBoardTitle(null);
+        }
       } catch {
-        setError("Unable to load the board.");
+        if (active) {
+          setError("Unable to load the board.");
+        }
       }
     };
 
     void loadBoard();
-  }, [username]);
+    return () => {
+      active = false;
+    };
+  }, [boardId, username]);
 
   const cardsById = useMemo(() => board?.cards ?? {}, [board?.cards]);
 
+  const totalCards = useMemo(
+    () => (board ? Object.keys(board.cards).length : 0),
+    [board]
+  );
+
   const persistBoard = (nextBoard: BoardData) => {
-    void updateBoard(username, nextBoard).catch(() => {
-      setError("Unable to save the board.");
-    });
+    if (boardId !== undefined) {
+      void updateBoardEnvelope(boardId, { board: nextBoard }).catch(() => {
+        setError("Unable to save the board.");
+      });
+    } else {
+      void updateBoard(username, nextBoard).catch(() => {
+        setError("Unable to save the board.");
+      });
+    }
   };
 
   const renameDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const titleDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const applyBoardUpdate = (update: (board: BoardData) => BoardData) => {
     setBoard((prev) => {
@@ -150,7 +209,15 @@ export const KanbanBoard = ({ username = "user", onLogout }: KanbanBoardProps) =
       ...prev,
       cards: {
         ...prev.cards,
-        [id]: { id, title, details: details || "No details yet." },
+        [id]: {
+          id,
+          title,
+          details: details || "No details yet.",
+          labels: [],
+          priority: null,
+          due_date: null,
+          assignee: null,
+        },
       },
       columns: prev.columns.map((column) =>
         column.id === columnId
@@ -173,12 +240,40 @@ export const KanbanBoard = ({ username = "user", onLogout }: KanbanBoardProps) =
     }));
   };
 
+  const handleEditCardSave = (next: Card) => {
+    applyBoardUpdate((prev) => ({
+      ...prev,
+      cards: { ...prev.cards, [next.id]: next },
+    }));
+    setEditingCardId(null);
+  };
+
+  const handleRenameBoardTitle = (nextTitle: string) => {
+    setBoardTitle(nextTitle);
+    if (boardId === undefined) {
+      return;
+    }
+    if (titleDebounceRef.current) {
+      clearTimeout(titleDebounceRef.current);
+    }
+    titleDebounceRef.current = setTimeout(() => {
+      void updateBoardEnvelope(boardId, { title: nextTitle.trim() || "Untitled" })
+        .then((envelope) => {
+          onBoardMetaChange?.(envelope.title, envelope.id);
+        })
+        .catch(() => {
+          setError("Unable to rename the board.");
+        });
+    }, 500);
+  };
+
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
+  const editingCard = editingCardId ? cardsById[editingCardId] : null;
 
   if (error && !board) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[var(--surface)] px-6 py-12">
-        <section className="w-full max-w-[420px] rounded-[8px] border border-[var(--stroke)] bg-white p-8 shadow-[var(--shadow)]">
+        <section className="w-full max-w-[420px] rounded-[8px] border border-[var(--stroke)] bg-[var(--surface-strong)] p-8 shadow-[var(--shadow)]">
           <h1 className="font-display text-3xl font-semibold text-[var(--navy-dark)]">
             Board unavailable
           </h1>
@@ -200,102 +295,193 @@ export const KanbanBoard = ({ username = "user", onLogout }: KanbanBoardProps) =
     );
   }
 
+  const aiTarget = boardId !== undefined ? { boardId, username: undefined } : { boardId: undefined, username };
+
   return (
-    <div className="relative overflow-hidden">
-      <div className="pointer-events-none absolute left-0 top-0 h-[420px] w-[420px] -translate-x-1/3 -translate-y-1/3 rounded-full bg-[radial-gradient(circle,_rgba(32,157,215,0.25)_0%,_rgba(32,157,215,0.05)_55%,_transparent_70%)]" />
-      <div className="pointer-events-none absolute bottom-0 right-0 h-[520px] w-[520px] translate-x-1/4 translate-y-1/4 rounded-full bg-[radial-gradient(circle,_rgba(117,57,145,0.18)_0%,_rgba(117,57,145,0.05)_55%,_transparent_75%)]" />
-
-      <main className="relative mx-auto flex min-h-screen max-w-[1860px] flex-col gap-10 px-6 pb-16 pt-12 lg:flex-row lg:items-start lg:gap-8">
-        <div className="flex min-w-0 flex-1 flex-col gap-10">
-          <header className="flex flex-col gap-6 rounded-[32px] border border-[var(--stroke)] bg-white/80 p-8 shadow-[var(--shadow)] backdrop-blur">
-          <div className="flex flex-wrap items-start justify-between gap-6">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.35em] text-[var(--gray-text)]">
-                Single Board Kanban
-              </p>
-              <h1 className="mt-3 font-display text-4xl font-semibold text-[var(--navy-dark)]">
-                Kanban Studio
-              </h1>
-              <p className="mt-3 max-w-xl text-sm leading-6 text-[var(--gray-text)]">
-                Keep momentum visible. Rename columns, drag cards between stages,
-                and capture quick notes without getting buried in settings.
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--stroke)] bg-[var(--surface)] px-5 py-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[var(--gray-text)]">
-                Focus
-              </p>
-              <p className="mt-2 text-lg font-semibold text-[var(--primary-blue)]">
-                One board. Five columns. Zero clutter.
-              </p>
-              {onLogout ? (
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  className="mt-4 rounded-full bg-[var(--secondary-purple)] px-4 py-2 text-xs font-semibold uppercase tracking-wide text-white transition hover:brightness-110"
-                >
-                  Log out
-                </button>
-              ) : null}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-4">
-            {error ? (
-              <p className="w-full text-sm font-medium text-[var(--secondary-purple)]">
-                {error}
-              </p>
-            ) : null}
-            {board.columns.map((column) => (
-              <div
-                key={column.id}
-                className="flex items-center gap-2 rounded-full border border-[var(--stroke)] px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--navy-dark)]"
+    <div className="flex min-h-screen flex-col bg-[var(--surface)]">
+      <header className="sticky top-0 z-30 border-b border-[var(--stroke)] bg-[var(--surface-strong)]/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1920px] items-center justify-between gap-4 px-5 py-2.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[var(--primary-blue)] to-[var(--secondary-purple)] text-white shadow-sm"
+              aria-hidden="true"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-5 w-5"
               >
-                <span className="h-2 w-2 rounded-full bg-[var(--accent-yellow)]" />
-                {column.title}
-              </div>
-            ))}
+                <rect x="3" y="3" width="7" height="18" rx="1.5" />
+                <rect x="14" y="3" width="7" height="11" rx="1.5" />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              {boardId !== undefined && boardTitle !== null ? (
+                <input
+                  value={boardTitle}
+                  onChange={(event) => handleRenameBoardTitle(event.target.value)}
+                  aria-label="Board title"
+                  className="bg-transparent font-display text-lg font-semibold text-[var(--navy-dark)] leading-tight outline-none focus:text-[var(--primary-blue)] w-full max-w-[260px] truncate"
+                />
+              ) : (
+                <h1 className="font-display text-lg font-semibold text-[var(--navy-dark)] leading-tight truncate">
+                  Kanban Studio
+                </h1>
+              )}
+              <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-[var(--gray-text)] leading-tight">
+                {board.columns.length} columns · {totalCards} cards
+                {user ? ` · ${user.display_name}` : ""}
+                {boards && boards.length > 1 ? ` · ${boards.length} boards` : ""}
+              </p>
+            </div>
           </div>
-          </header>
 
-          <DndContext
+          <div className="hidden md:flex items-center gap-3">
+            {switcher}
+            <nav className="hidden lg:flex items-center gap-1.5 overflow-x-auto">
+              {board.columns.map((column) => {
+                const count = column.cardIds.length;
+                return (
+                  <div
+                    key={column.id}
+                    className="flex items-center gap-1.5 rounded-md border border-[var(--stroke)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--navy-dark)] whitespace-nowrap"
+                    title={column.title}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-yellow)]" />
+                    <span className="max-w-[120px] truncate uppercase tracking-wide">
+                      {column.title}
+                    </span>
+                    <span className="text-[10px] text-[var(--gray-text)]">
+                      {count}
+                    </span>
+                  </div>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <button
+              type="button"
+              onClick={() => setChatOpen((v) => !v)}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--stroke)] bg-[var(--surface-strong)] text-[var(--navy-dark)] transition hover:border-[var(--primary-blue)] hover:text-[var(--primary-blue)]"
+              aria-label={chatOpen ? "Hide AI assistant" : "Show AI assistant"}
+              title={chatOpen ? "Hide AI assistant" : "Show AI assistant"}
+              aria-pressed={chatOpen}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+                aria-hidden="true"
+              >
+                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+              </svg>
+            </button>
+            {onLogout ? (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--stroke)] bg-[var(--surface-strong)] px-2.5 text-xs font-semibold text-[var(--navy-dark)] transition hover:border-[var(--secondary-purple)] hover:text-[var(--secondary-purple)]"
+                aria-label="Log out"
+                title="Log out"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-4 w-4"
+                  aria-hidden="true"
+                >
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" y1="12" x2="9" y2="12" />
+                </svg>
+                <span className="hidden sm:inline">Log out</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+        {error ? (
+          <div className="border-t border-[var(--secondary-purple)]/30 bg-[var(--secondary-purple)]/5 px-5 py-1.5">
+            <p className="text-xs font-medium text-[var(--secondary-purple)]">
+              {error}
+            </p>
+          </div>
+        ) : null}
+      </header>
+
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        <DndContext
           sensors={sensors}
           collisionDetection={collisionDetection}
           onDragStart={handleDragStart}
           onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
-          >
+        >
           {debugEnabled ? (
-            <div className="fixed bottom-4 left-4 z-50 rounded-xl border border-[var(--stroke)] bg-white/90 px-4 py-3 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--navy-dark)] shadow-[var(--shadow)] backdrop-blur">
+            <div className="fixed bottom-4 left-4 z-50 rounded-xl border border-[var(--stroke)] bg-[var(--surface-strong)]/90 px-4 py-3 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--navy-dark)] shadow-[var(--shadow)] backdrop-blur">
               <div>active: {activeCardId ?? "—"}</div>
               <div>over: {lastOverId ?? "—"}</div>
             </div>
           ) : null}
-          <section className="grid gap-6 lg:grid-cols-5">
-            {board.columns.map((column) => (
-              <KanbanColumn
-                key={column.id}
-                column={column}
-                cards={column.cardIds.map((cardId) => board.cards[cardId])}
-                onRename={handleRenameColumn}
-                onAddCard={handleAddCard}
-                onDeleteCard={handleDeleteCard}
-              />
-            ))}
+
+          <section className="flex-1 min-w-0 overflow-x-auto overflow-y-hidden">
+            <div className="flex h-full gap-3 px-4 py-4 min-w-max xl:min-w-0 xl:grid xl:grid-cols-5 xl:gap-3">
+              {board.columns.map((column) => (
+                <KanbanColumn
+                  key={column.id}
+                  column={column}
+                  cards={column.cardIds.map((cardId) => board.cards[cardId])}
+                  onRename={handleRenameColumn}
+                  onAddCard={handleAddCard}
+                  onDeleteCard={handleDeleteCard}
+                  onEditCard={(id) => setEditingCardId(id)}
+                />
+              ))}
+            </div>
           </section>
+
           <DragOverlay>
             {activeCard ? (
-              <div className="w-[260px]">
+              <div className="w-[280px]">
                 <KanbanCardPreview card={activeCard} />
               </div>
             ) : null}
           </DragOverlay>
-          </DndContext>
-        </div>
-        <AiChatSidebar
-          username={username}
-          onBoardFromAi={(next) => setBoard(next)}
+        </DndContext>
+
+        {chatOpen ? (
+          <AiChatSidebar
+            target={aiTarget}
+            onBoardFromAi={(next) => setBoard(next)}
+            onClose={() => setChatOpen(false)}
+          />
+        ) : null}
+      </div>
+
+      {editingCard ? (
+        <CardEditDialog
+          card={editingCard}
+          onSave={handleEditCardSave}
+          onClose={() => setEditingCardId(null)}
         />
-      </main>
+      ) : null}
     </div>
   );
 };
